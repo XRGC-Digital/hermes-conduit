@@ -2828,6 +2828,7 @@ final class AppStateSessionCompressTests: XCTestCase {
     }
 
     func testRefusedCommandShowsHermesHintNotAFailure() async throws {
+        var dispatched: [String] = []
         var operations = ChatResumeLifecycleOperations()
         operations.executeSlash = { _, _, _ in
             throw RpcError(
@@ -2838,7 +2839,8 @@ final class AppStateSessionCompressTests: XCTestCase {
             )
         }
         operations.dispatchCommand = { _, _, name, _ in
-            throw RpcError(code: 4018, message: "not a quick/plugin/skill command: \(name)")
+            dispatched.append(name)
+            throw RpcError(code: 4018, message: "not a quick/plugin/bundle/skill command: \(name)")
         }
         let harness = makeHarness(lifecycleOperations: operations)
         installComposerClient(in: harness)
@@ -2848,10 +2850,57 @@ final class AppStateSessionCompressTests: XCTestCase {
 
         _ = await harness.appState.submitComposer(text: "/snapshot")
 
+        XCTAssertEqual(dispatched, ["snapshot"], "The hidden name still goes to command.dispatch first")
         XCTAssertEqual(
             harness.appState.messages.last?.content,
             "Hermes doesn't run /snapshot for Conduit chats.\nRun `hermes backup --quick` in a terminal."
         )
+    }
+
+    /// Issue 4142: a quick command named like a command Hermes refuses for
+    /// Conduit (`/update`) is still the user's; slash.exec's refusal sends it
+    /// on to command.dispatch, which runs quick commands first. The cached
+    /// catalog may be missing or stale, so dispatch, not the catalog, decides
+    /// whether the quick command exists.
+    func testQuickCommandNamedLikeARefusedCommandFallsBackToDispatch() async throws {
+        var dispatched: [String] = []
+        var operations = ChatResumeLifecycleOperations()
+        operations.executeSlash = { _, _, _ in
+            throw RpcError(code: 4001, message: "unsupported_command", reason: "unsupported_command", detail: "Run `hermes update` in a terminal.")
+        }
+        operations.dispatchCommand = { _, _, name, _ in
+            dispatched.append(name)
+            return .object(["type": .string("exec"), "output": .string("deployed")])
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/update")
+        XCTAssertEqual(dispatched, ["update"], "No catalog has loaded; the user's own /update still goes on to command.dispatch")
+        XCTAssertEqual(harness.appState.messages.last?.content, "deployed")
+    }
+
+    /// A quick command named like a refused built-in that fails says so; the
+    /// built-in's refusal is not the answer once the user's command ran.
+    func testFailingQuickCommandNamedLikeARefusedCommandShowsItsFailure() async throws {
+        var operations = ChatResumeLifecycleOperations()
+        operations.executeSlash = { _, _, _ in
+            throw RpcError(code: 4001, message: "unsupported_command", reason: "unsupported_command", detail: "Run `hermes update` in a terminal.")
+        }
+        operations.dispatchCommand = { _, _, _, _ in
+            throw RpcError(code: 4018, message: "quick command failed with exit code 1")
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/update")
+        XCTAssertEqual(harness.appState.messages.last?.content, "⚠️ Command failed: quick command failed with exit code 1")
     }
 
     // MARK: - Goal, loop and heartbeat dock; /agents; the Folder's Work Here

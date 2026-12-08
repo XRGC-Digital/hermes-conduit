@@ -17,6 +17,7 @@ extension ComposerDraftStoreTests {
                     .array([.string("/goal"), .string("Set a standing goal")]),
                     .array([.string("/pause"), .string("Pause new work globally")]),
                     .array([.string("/backup"), .string("State snapshots and profile archives")]),
+                    .array([.string("/mcp"), .string("Manage MCP servers and tools interactively")]),
                     .array([.string("/mute"), .string("Silence this chat")])
                 ])
             ]),
@@ -43,11 +44,50 @@ extension ComposerDraftStoreTests {
     func testCatalogLeavesOutCommandsHermesRefusesForConduit() {
         let names = Set(AppState.normalizedSlashCatalog(Self.catalog).map(\.name))
         XCTAssertTrue(names.isSuperset(of: ["steer", "goal", "fast", "stop", "queue", "undo", "agents", "pause"]))
-        XCTAssertTrue(names.isDisjoint(with: ["save", "skin", "tools", "backup", "mute"]))
+        XCTAssertTrue(names.isDisjoint(with: ["save", "skin", "tools", "backup", "mcp", "mute"]))
         XCTAssertEqual(
             AppState.normalizedSlashCatalog(Self.catalog).first { $0.name == "steer" }?.aliases,
             ["s"]
         )
+    }
+
+    /// The user's own quick commands come in the catalog's "User commands"
+    /// category. One named like a command Hermes refuses for Conduit
+    /// (`/update`, `/save`) is still the user's command and stays listed;
+    /// the same name outside that category stays hidden (issue 4142).
+    func testQuickCommandsNamedLikeAHiddenCommandStayListed() {
+        let catalog: AnyCodable = .object([
+            "categories": .array([
+                .object([
+                    "name": .string("Session"),
+                    "pairs": .array([
+                        .array([.string("/update"), .string("Update Hermes")]),
+                        .array([.string("/steer"), .string("Inject a message after the next tool call")])
+                    ])
+                ]),
+                .object([
+                    "name": .string("User commands"),
+                    "pairs": .array([
+                        .array([.string("/deploy-check"), .string("Run the deploy check")]),
+                        .array([.string("/update"), .string("alias → /deploy-check")]),
+                        .array([.string("/save"), .string("exec: ./save.sh")])
+                    ])
+                ])
+            ]),
+            "pairs": .array([
+                .array([.string("/update"), .string("Update Hermes")]),
+                .array([.string("/deploy-check"), .string("Run the deploy check")]),
+                .array([.string("/save"), .string("exec: ./save.sh")]),
+                .array([.string("/backup"), .string("State snapshots")])
+            ])
+        ])
+        let commands = AppState.normalizedSlashCatalog(catalog)
+        let names = Set(commands.map(\.name))
+        XCTAssertTrue(names.isSuperset(of: ["deploy-check", "update", "save", "steer"]))
+        XCTAssertFalse(names.contains("backup"), "A hidden name outside User commands stays hidden")
+        XCTAssertEqual(commands.first { $0.name == "update" }?.description, "alias → /deploy-check")
+        XCTAssertEqual(commands.first { $0.name == "update" }?.category, "User commands")
+        XCTAssertEqual(commands.first { $0.name == "deploy-check" }?.category, "User commands")
     }
 
     func testBuiltInsOfferOnlyCommandsConduitCanRun() {
