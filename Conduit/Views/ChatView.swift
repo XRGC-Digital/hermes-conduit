@@ -572,14 +572,14 @@ struct ChatView: View {
             // Hidden, the chat left takes no touches either: a blind tap
             // where its approval card sat would answer it (issue 4354).
             .allowsHitTesting(!awaitsAnotherChat)
+            // Its own view, so this body's type holds one named type here,
+            // not the branches' conditional (issue 4539).
             .overlay {
-                if appState.showsPendingNewChat {
-                    PendingNewChatView()
-                } else if awaitsAnotherChat {
-                    ChatOpeningStatus(skipsGrace: appState.isOpeningNotificationSession)
-                        .padding(.top, 12)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                }
+                ChatTranscriptCover(
+                    showsPendingNewChat: appState.showsPendingNewChat,
+                    awaitsAnotherChat: awaitsAnotherChat,
+                    skipsGrace: appState.isOpeningNotificationSession
+                )
             }
 
             if !composerFloats {
@@ -6212,6 +6212,25 @@ struct ChatOpeningStatus: View {
             try? await Task.sleep(for: max(.zero, Self.slowAfter - ResyncGrace.duration))
             guard !Task.isCancelled else { return }
             stage = .slow
+        }
+    }
+}
+
+/// What covers the transcript while a New Chat or another chat's open is on
+/// its way: the empty chat the New Chat will be, or the opening line over
+/// the hidden chat. Nothing when neither is.
+private struct ChatTranscriptCover: View {
+    let showsPendingNewChat: Bool
+    let awaitsAnotherChat: Bool
+    let skipsGrace: Bool
+
+    var body: some View {
+        if showsPendingNewChat {
+            PendingNewChatView()
+        } else if awaitsAnotherChat {
+            ChatOpeningStatus(skipsGrace: skipsGrace)
+                .padding(.top, 12)
+                .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 }
