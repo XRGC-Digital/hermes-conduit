@@ -573,7 +573,8 @@ struct ChatView: View {
             // where its approval card sat would answer it (issue 4354).
             .allowsHitTesting(!awaitsAnotherChat)
             // Its own view, so this body's type holds one named type here,
-            // not the branches' conditional (issue 4539).
+            // not the branches' conditional: an isolation step for the
+            // iPad stack overflow in issue 4539, cause unconfirmed.
             .overlay {
                 ChatTranscriptCover(
                     showsPendingNewChat: appState.showsPendingNewChat,
